@@ -21,6 +21,7 @@ func resetUnhandled(t *testing.T) {
 	t.Cleanup(func() {
 		UnhandledErrors.mu.Lock()
 		UnhandledErrors.listeners = nil
+		UnhandledErrors.settings = unhandledSettings{limit: 1, print: true}
 		UnhandledErrors.mu.Unlock()
 		UnhandledErrors.Clear()
 	})
@@ -333,5 +334,139 @@ func TestUnhandledNotifiesEveryListenerOncePerReportUnderConcurrentReports(t *te
 	}
 	if UnhandledErrors.Last() == nil {
 		t.Fatal("Last() = nil after concurrent reports")
+	}
+}
+
+func reportSteps(steps ...string) {
+	for _, step := range steps {
+		UnhandledErrors.Report(NewDslError("aborted", step), "A", step)
+	}
+}
+
+func keptSteps() []string {
+	steps := []string{}
+	for _, record := range UnhandledErrors.Records() {
+		steps = append(steps, record.Step)
+	}
+	return steps
+}
+
+func mustConfigure(t *testing.T, options ...UnhandledErrorOption) {
+	t.Helper()
+	if err := UnhandledErrors.Configure(options...); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+}
+
+func TestUnhandledKeepsOneRecordAndPrintsByDefault(t *testing.T) {
+	resetUnhandled(t)
+	lines := capturedStderr(t, func() { reportSteps("one", "two") })
+
+	if fmt.Sprint(keptSteps()) != "[two]" || len(lines) != 2 {
+		t.Fatalf("kept = %v, lines = %q", keptSteps(), lines)
+	}
+}
+
+func TestUnhandledKeepsTheLastNRecordsOldestFirstUnderALimit(t *testing.T) {
+	resetUnhandled(t)
+	mustConfigure(t, UnhandledKeepLast(2))
+
+	capturedStderr(t, func() { reportSteps("one", "two", "three") })
+
+	if fmt.Sprint(keptSteps()) != "[two three]" || UnhandledErrors.Last().Step != "three" {
+		t.Fatalf("kept = %v", keptSteps())
+	}
+}
+
+func TestUnhandledKeepsEveryRecordUnderAllAndClearDropsThemAll(t *testing.T) {
+	resetUnhandled(t)
+	mustConfigure(t, UnhandledKeepAll())
+
+	capturedStderr(t, func() { reportSteps("s0", "s1", "s2", "s3", "s4") })
+
+	if len(UnhandledErrors.Records()) != 5 {
+		t.Fatalf("kept = %v", keptSteps())
+	}
+	UnhandledErrors.Clear()
+	if len(UnhandledErrors.Records()) != 0 || UnhandledErrors.Last() != nil {
+		t.Fatalf("kept after Clear = %v", keptSteps())
+	}
+}
+
+func TestUnhandledTrimsTheOldestRecordsAtOnceWhenTheLimitIsLowered(t *testing.T) {
+	resetUnhandled(t)
+	mustConfigure(t, UnhandledKeepAll())
+	capturedStderr(t, func() { reportSteps("one", "two", "three") })
+
+	mustConfigure(t, UnhandledKeepLast(1))
+
+	if fmt.Sprint(keptSteps()) != "[three]" {
+		t.Fatalf("kept = %v", keptSteps())
+	}
+}
+
+func TestUnhandledRecordsIsACopy(t *testing.T) {
+	resetUnhandled(t)
+	capturedStderr(t, func() { reportSteps("one") })
+
+	kept := UnhandledErrors.Records()
+	kept[0].Step = "changed"
+
+	if UnhandledErrors.Last().Step != "one" {
+		t.Fatalf("Last() = %+v after editing the copy", UnhandledErrors.Last())
+	}
+}
+
+func TestUnhandledWithPrintOffWritesNothingButStillRecordsAndNotifies(t *testing.T) {
+	resetUnhandled(t)
+	mustConfigure(t, UnhandledPrint(false))
+	var seen []string
+	UnhandledErrors.Subscribe(func(record UnhandledError) { seen = append(seen, record.Step) })
+
+	lines := capturedStderr(t, func() { reportSteps("one") })
+
+	if len(lines) != 0 || UnhandledErrors.Last().Step != "one" || fmt.Sprint(seen) != "[one]" {
+		t.Fatalf("lines = %q, seen = %v", lines, seen)
+	}
+}
+
+func TestUnhandledWithPrintOffStillPrintsAFailingListener(t *testing.T) {
+	resetUnhandled(t)
+	mustConfigure(t, UnhandledPrint(false))
+	UnhandledErrors.Subscribe(func(UnhandledError) { panic("listener broke") })
+
+	lines := capturedStderr(t, func() { reportSteps("one") })
+
+	want := []string{`[primegraph] unhandled error listener failed: listener broke`}
+	if fmt.Sprint(lines) != fmt.Sprint(want) {
+		t.Fatalf("lines = %q, want %q", lines, want)
+	}
+}
+
+func TestUnhandledChangesOneSettingWithoutTouchingTheOther(t *testing.T) {
+	resetUnhandled(t)
+	mustConfigure(t, UnhandledKeepLast(3))
+	mustConfigure(t, UnhandledPrint(false))
+	mustConfigure(t, UnhandledKeepLast(2))
+
+	lines := capturedStderr(t, func() { reportSteps("one", "two", "three") })
+
+	if len(lines) != 0 || fmt.Sprint(keptSteps()) != "[two three]" {
+		t.Fatalf("lines = %q, kept = %v", lines, keptSteps())
+	}
+}
+
+func TestUnhandledRejectsALimitThatIsNotPositiveAndAppliesNothing(t *testing.T) {
+	resetUnhandled(t)
+	for _, count := range []int{0, -1} {
+		if err := UnhandledErrors.Configure(UnhandledPrint(false), UnhandledKeepLast(count)); err == nil {
+			t.Fatalf("Configure(KeepLast(%d)) = nil, want an error", count)
+		}
+	}
+
+	lines := capturedStderr(t, func() { reportSteps("one", "two") })
+
+	if len(lines) != 2 || fmt.Sprint(keptSteps()) != "[two]" {
+		t.Fatalf("lines = %q, kept = %v", lines, keptSteps())
 	}
 }
