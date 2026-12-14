@@ -290,8 +290,13 @@ func NewNullableTime(val *time.Time) *NullableTime {
 	return &NullableTime{value: val, isSet: true}
 }
 
+// MarshalJSON writes the instant as InstantText, the one text every target
+// writes for a date-time, and null when it holds none.
 func (v NullableTime) MarshalJSON() ([]byte, error) {
-	return json.Marshal(v.value)
+	if v.value == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(InstantText(*v.value))
 }
 
 func (v *NullableTime) UnmarshalJSON(src []byte) error {

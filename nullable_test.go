@@ -110,7 +110,7 @@ func TestNullableRoundTrip(t *testing.T) {
 		t,
 		"NullableTime",
 		time.Date(2024, 3, 5, 6, 7, 8, 0, time.UTC),
-		`"2024-03-05T06:07:08Z"`,
+		`"2024-03-05T06:07:08.000Z"`,
 	)
 	roundTripNullable[Date, NullableDate](
 		t,

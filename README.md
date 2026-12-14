@@ -30,6 +30,7 @@ or marshalled in another.
 | --- | --- |
 | `NullableBool` `NullableInt` `NullableInt32` `NullableInt64` `NullableFloat32` `NullableFloat64` `NullableString` `NullableTime` `NullableDate`, their `Get`/`Set`/`IsSet`/`Unset`/`MarshalJSON`/`UnmarshalJSON`, and the nine `NewNullable*` constructors | the carrier of a `nullable: true` model field, so it appears in one package's model and another package's signature |
 | `NullableStringOf` `NullableInt64Of` `NullableFloat64Of` `NullableBoolOf` | lift a scalar into that carrier; a package that calls one must resolve the type it returns |
+| `InstantText` | the canonical wire text of a `date-time`, UTC with milliseconds and `Z` (`2024-01-02T03:04:05.000Z`); a generated model's `ToMap` writes every `date-time` field through it and `NullableTime.MarshalJSON` writes through it, so every package writes one text |
 | `Date` with `MarshalJSON`/`UnmarshalJSON` | the `format: date` carrier, and the inner type of `NullableDate` |
 | `File`, `FormFile`, `TypeOf` | the DSL file value travels between packages as a parameter and a model field |
 | `HttpAuth`, `HttpRequest`, `HttpResponse` | pure declaration with no behaviour, repeated verbatim by every package that emits an HTTP step; the `Fetch` that reads them stays generated, and a generated package aliases these instead of redeclaring them |
@@ -85,6 +86,7 @@ doc.go              package documentation
 nullable.go         the nine Nullable* carriers, their constructors and the *Of lifts
 integral.go         the whole-number respelling the nullable integer carriers decode through
 date.go             the calendar-day carrier
+instant.go          the canonical wire text of an instant
 file.go             the file value, its multipart part, and the DSL type name of a value
 http.go             the request and response value types of one outbound HTTP call
 dslerror.go         the DslError family, the coercer hooks and the validation error
